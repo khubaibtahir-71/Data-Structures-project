@@ -152,30 +152,38 @@ public:
         return parentPath + "/" + node->name;
     }
 
-    ExplorerNode* resolve(const string& path) const {
-        ExplorerNode* node = (!path.empty() && path[0] == '/')
-            ? root : currentFolder;
+    ExplorerNode* resolve(const string& path) {
+    if (path.empty()) return currentFolder;
 
-        int i = 0;
-        while (i < (int)path.size()) {
-            while (i < (int)path.size() && path[i] == '/') i++;
-            int start = i;
-            while (i < (int)path.size() && path[i] != '/') i++;
-            if (start == i) break;
+    string absolute = (!path.empty() && path[0] == '/')
+        ? "/" : pathOf(currentFolder);
 
-            string part = path.substr(start, i - start);
-            if (part == ".") continue;
-            if (part == "..") {
-                if (node->parent != nullptr) node = node->parent;
-                continue;
+    int i = 0;
+    while (i < (int)path.size()) {
+        while (i < (int)path.size() && path[i] == '/') i++;
+        int start = i;
+        while (i < (int)path.size() && path[i] != '/') i++;
+        if (start == i) continue;
+
+        string part = path.substr(start, i - start);
+
+        if (part == ".") continue;
+
+        if (part == "..") {
+            if (absolute != "/") {
+                int slash = (int)absolute.find_last_of('/');
+                absolute = (slash == 0) ? "/" : absolute.substr(0, slash);
             }
-            if (!node->isFolder) return nullptr;
-            node = findChild(node, part);
-            if (node == nullptr) return nullptr;
+            continue;
         }
-        return node;
+
+        if (absolute != "/") absolute += "/";
+        absolute += part;
     }
 
+    ExplorerNode** found = pathTable.get(absolute);
+    return found == nullptr ? nullptr : *found;
+}
     string prompt() const {
         DynArray<string> parts;
         for (ExplorerNode* n = currentFolder; n != root; n = n->parent)
