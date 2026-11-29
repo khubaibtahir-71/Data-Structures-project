@@ -1334,3 +1334,38 @@ void processLines(istream& in, bool showCommands, State& state) {
         execute(line, state);
     }
 }
+
+
+int main(int argc, char* argv[]) {
+    int exitStatus = 0;
+
+    {
+        State state;
+
+        if (argc == 1) {
+            processLines(cin, false, state);
+        }
+        else if (argc == 2) {
+            ifstream script(argv[1]);
+
+            if (!script) {
+                cout << "error: " << argv[1] << " does not exist" << endl;
+                exitStatus = 1;
+            }
+            else {
+                // Startup scripts echo commands and run until EOF or "exit".
+                processLines(script, true, state);
+            }
+        }
+        else {
+            cout << "error: usage: papertrail [script]" << endl;
+            exitStatus = 1;
+        }
+    } // Local state and script objects are destroyed before the report.
+
+    if (!trackerReport()) {
+        return 1;
+    }
+
+    return exitStatus;
+}
