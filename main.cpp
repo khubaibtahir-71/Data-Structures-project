@@ -2,6 +2,8 @@
 #include <string>
 #include <cstdlib>
 #include <fstream>
+#include "explorer.h"
+#include "DynArray.h"
 using namespace std;
 
 
@@ -24,7 +26,7 @@ void* operator new(size_t size) {
 
 
 void operator delete(void* p) noexcept {
-    if (p == nullptr) 
+    if (p == nullptr)
         return;
 
 
@@ -33,13 +35,13 @@ void operator delete(void* p) noexcept {
 }
 
 
-void* operator new[](size_t size) { 
-    return operator new(size); 
+void* operator new[](size_t size) {
+    return operator new(size);
 }
 
 
 void operator delete[](void* p) {
-    operator delete(p); 
+    operator delete(p);
 }
 
 
@@ -58,7 +60,7 @@ bool trackerReport() {
     long long live = madeCount - freedCount;
 
     cout << "allocations: " << madeCount << " made, "
-         << freedCount << " freed, " << live << " live" << endl;
+        << freedCount << " freed, " << live << " live" << endl;
 
     if (live != 0) {
         cout << "LEAK: " << live << " live allocations" << endl;
@@ -80,7 +82,7 @@ bool isTokenChar(char c) {
 
 
 char toLower(char c) {
-    if (c >= 'A' && c <= 'Z') 
+    if (c >= 'A' && c <= 'Z')
         return c + ('a' - 'A');
 
 
@@ -100,7 +102,7 @@ bool nextToken(const string& line, int& pos, string& word) {
         pos++;// skip separators
 
 
-    if (pos >= n) 
+    if (pos >= n)
         return false;// nothing left
 
 
@@ -151,11 +153,11 @@ unsigned int djb2(const string& s) {
 
 
 unsigned long long bloomH1(const string& word) {
-    return fnv1a(word); 
+    return fnv1a(word);
 }
 
 
-unsigned long long bloomH2(const string& word) { 
+unsigned long long bloomH2(const string& word) {
     return djb2(word) | 1;
 }
 
@@ -166,110 +168,14 @@ unsigned long long bloomPosition(unsigned long long h1, unsigned long long h2, u
 
 
 // One name, two versions: C++ picks the right one from the key's type.
-unsigned int hashKey(unsigned long long id) { 
-    return hashInt(id); 
+unsigned int hashKey(unsigned long long id) {
+    return hashInt(id);
 }
 
 
-unsigned int hashKey(const string& s) { 
+unsigned int hashKey(const string& s) {
     return fnv1a(s);
 }
-
-
-template <class T>
-class DynArray {
-private:
-    T* data; // the block of memory that holds the items
-    int count; // how many items are in use (the "size")
-    int capacity; // how many items fit before we must grow
-
-
-    // Make the block bigger (double it) and move the items over.
-    void grow() {
-        int newCapacity;
-        if (capacity == 0) {
-            newCapacity = 4;
-        }
-
-
-        else {
-            newCapacity = capacity * 2;
-        }
-
-
-        T* newData = new T[newCapacity]; // 1. new bigger block
-
-
-        for (int i = 0; i < count; i++) { // 2. copy the old items
-            newData[i] = data[i];
-        }
-        delete[] data; // 3. free the old block
-        data = newData; // 4. use the new block
-        capacity = newCapacity;
-    }
-
-
-public:
-    DynArray() {
-        data = nullptr;
-        count = 0;
-        capacity = 0;
-    }
-
-
-    ~DynArray() {
-        delete[] data; // give the memory back
-    }
-
-
-    // Copying is switched off (two arrays must not share one block).
-    DynArray(const DynArray&) = delete;
-    DynArray& operator=(const DynArray&) = delete;
-
-
-    // Add an item at the end.
-    void push(T item) {
-        if (count == capacity) {
-            grow(); // full? make room first
-        }
-        data[count] = item;
-        count++;
-    }
-
-
-    // Remove and return the last item. Only call when the array is not empty.
-    T pop() {
-        count--;
-        return data[count];
-    }
-
-
-    // Item number i (0 is the first). You can also change it through the result.
-    T& get(int i) {
-        return data[i];
-    }
-
-
-    int size() const { 
-        return count; 
-    }
-
-
-    int getCapacity() const {
-        return capacity; 
-    }
-
-
-    bool isEmpty() const {
-        return count == 0;
-    }
-
-
-    // Forget all items (the memory is kept for reuse).
-    void clear() {
-        count = 0;
-    }
-};
 
 
 template <class T>
@@ -279,29 +185,29 @@ private:
 
 
 public:
-    void push(T item) { 
-        items.push(item); 
+    void push(T item) {
+        items.push(item);
     }
 
 
     // Remove and return the top item. Only call when the stack is not empty.
-    T pop() { 
-        return items.pop(); 
+    T pop() {
+        return items.pop();
     }
 
 
     // Look at the top item without removing it. Only call when not empty.
-    T& top() { 
+    T& top() {
         return items.get(items.size() - 1);
     }
 
 
-    bool isEmpty() const { 
-        return items.isEmpty(); 
+    bool isEmpty() const {
+        return items.isEmpty();
     }
-    
+
     int size() const {
-        return items.size(); 
+        return items.size();
     }
 };
 
@@ -387,8 +293,8 @@ public:
     }
 
 
-    int size() const { 
-        return count; 
+    int size() const {
+        return count;
     }
 
 
@@ -398,8 +304,8 @@ public:
 
 
     // for testing / the report only
-    int getCapacity() const { 
-        return capacity; 
+    int getCapacity() const {
+        return capacity;
     }
 
 
@@ -541,8 +447,8 @@ public:
     }
 
 
-    bool contains(const K& key) { 
-        return get(key) != nullptr; 
+    bool contains(const K& key) {
+        return get(key) != nullptr;
     }
 
 
@@ -556,7 +462,7 @@ public:
                 if (previous == nullptr) {
                     buckets[b] = node->next; // it was the first in the chain
                 }
-                else 
+                else
                     previous->next = node->next;
 
 
@@ -571,8 +477,8 @@ public:
     }
 
 
-    int size() const { 
-        return count; 
+    int size() const {
+        return count;
     }
 };
 
@@ -625,14 +531,14 @@ private:
 
 
 public:
-    BoundedHeap(int seats) { 
-        k = seats; 
+    BoundedHeap(int seats) {
+        k = seats;
     }
 
 
     // Offer an entry. It is kept only if it deserves one of the k seats.
     void push(T entry) {
-        if (k <= 0) 
+        if (k <= 0)
             return;
 
 
@@ -671,8 +577,8 @@ public:
     }
 
 
-    int size() const { 
-        return items.size(); 
+    int size() const {
+        return items.size();
     }
 
 
@@ -718,6 +624,7 @@ struct State {
     int currentTick = 0; // the time counter (goes up by 1 per command line)
     bool quit = false; // set by the "exit" command
     int activescriptDepth = 0; // how many "run" commands are active (stops endless loops)
+    Explorer explorer;
 };
 
 
@@ -895,11 +802,129 @@ bool convertToNumber(const string& word, int& value) {
     return true;
 }
 
+bool handleExplorerCommand(const string& command,
+    DynArray<Word>& words,
+    State& state) {
+    Explorer& explorer = state.explorer;
+    string errorText;
+    string result;
+
+    if (command == "pwd") {
+        cout << explorer.pathOf(explorer.getCurrentFolder()) << endl;
+        return true;
+    }
+
+    if (command == "cd") {
+        if (!explorer.changeFolder(words.get(1).wordtext, errorText))
+            cout << "error: " << errorText << endl;
+        return true;
+    }
+
+    if (command == "mkdir" || command == "new") {
+        string name = words.get(1).wordtext;
+        if (!isValidName(name, 32, true)) {
+            cout << "error: invalid name \"" << name << "\"" << endl;
+            return true;
+        }
+        string confirmation;
+        if (!explorer.create(name, command == "mkdir", now(state),
+            errorText, confirmation))
+            cout << "error: " << errorText << endl;
+        else if (!confirmation.empty())
+            cout << confirmation << endl;
+        return true;
+    }
+
+    if (command == "open") {
+        if (!explorer.open(words.get(1).wordtext, errorText))
+            cout << "error: " << errorText << endl;
+        return true;
+    }
+
+    if (command == "props") {
+        result = explorer.properties(words.get(1).wordtext, errorText);
+        if (!result.empty()) cout << result << endl;
+        else cout << "error: " << errorText << endl;
+        return true;
+    }
+
+    if (command == "star" || command == "unstar") {
+        if (!explorer.setStar(words.get(1).wordtext,
+            command == "star", errorText))
+            cout << "error: " << errorText << endl;
+        return true;
+    }
+
+    if (command == "ls") {
+        string field = "name";
+        bool descending = false;
+        if (words.size() >= 2) {
+            string option = words.get(1).wordtext;
+            if (option == "name" || option == "modified" ||
+                option == "size" || option == "ext")
+                field = option;
+            else if (option == "asc")
+                descending = false;
+            else if (option == "desc")
+                descending = true;
+            else {
+                cout << "error: usage: ls [name|modified|size|ext] [asc|desc]"
+                    << endl;
+                return true;
+            }
+        }
+        if (words.size() == 3) {
+            string direction = words.get(2).wordtext;
+            if (direction != "asc" && direction != "desc") {
+                cout << "error: usage: ls [name|modified|size|ext] [asc|desc]"
+                    << endl;
+                return true;
+            }
+            descending = direction == "desc";
+        }
+        cout << explorer.listing(field, descending) << endl;
+        return true;
+    }
+
+    if (command == "rm") {
+        if (!explorer.remove(words.get(1).wordtext, result))
+            cout << "error: " << result << endl;
+        else
+            cout << result << endl;
+        return true;
+    }
+
+    if (command == "bin") {
+        cout << explorer.binListing() << endl;
+        return true;
+    }
+
+    if (command == "restore") {
+        int number = 0;
+        if (!convertToNumber(words.get(1).wordtext, number)) {
+            cout << "error: usage: restore <n>" << endl;
+            return true;
+        }
+        if (!explorer.restore(number, result))
+            cout << result << endl;
+        else
+            cout << result << endl;
+        return true;
+    }
+
+    if (command == "emptybin") {
+        cout << explorer.emptyBin() << endl;
+        return true;
+    }
+
+    return false;
+}
 
 //4. Understand one command line, check it, run it
 void execute(const string& line, State& state) {
     DynArray<Word> words;
     splitLine(line, words);
+
     if (words.isEmpty()) {
         return;
     }
@@ -908,11 +933,7 @@ void execute(const string& line, State& state) {
     string command = words.get(0).wordtext;
     const char* asUsage = "as <author> add|insert|edit|delete|embed";
 
-
-    bool isAs = false;
-    if ((command == "as")) {
-        isAs = true;
-    }
+    bool isAs = (command == "as");
     if (isAs) {
         if (n < 3) {
             cout << "error: usage: " << asUsage << endl;
@@ -921,382 +942,218 @@ void execute(const string& line, State& state) {
         command = "as " + words.get(2).wordtext;
     }
 
-
     const char* usage = nullptr;
     int minWords = 0;
     int maxWords = 0;
 
-
-    if (command == "pwd") { 
-        usage = "pwd";
-        minWords = 1;
-        maxWords = 1; 
+    if (command == "pwd") {
+        usage = "pwd"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "cd") { 
-        usage = "cd <path>";
-        minWords = 2;
-        maxWords = 2; 
+    else if (command == "cd") {
+        usage = "cd <path>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "ls") {
         usage = "ls [name|modified|size|ext] [asc|desc]";
-        minWords = 1; 
-        maxWords = 3;
+        minWords = 1; maxWords = 3;
     }
-
-
-    else if (command == "mkdir") { 
-        usage = "mkdir <name>";
-        minWords = 2; 
-        maxWords = 2; 
+    else if (command == "mkdir") {
+        usage = "mkdir <name>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "new") {
-        usage = "new <name>";
-        minWords = 2; 
-        maxWords = 2; 
+        usage = "new <name>"; minWords = 2; maxWords = 2;
     }
-
-
-    else if (command == "open") { 
-        usage = "open <name>";
-        minWords = 2; 
-        maxWords = 2; 
+    else if (command == "open") {
+        usage = "open <name>"; minWords = 2; maxWords = 2;
     }
-
-
-    else if (command == "star") { 
-        usage = "star <name>";
-        minWords = 2; 
-        maxWords = 2;
+    else if (command == "star") {
+        usage = "star <name>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "unstar") {
-        usage = "unstar <name>";
-        minWords = 2; 
-        maxWords = 2; 
+        usage = "unstar <name>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "props") {
-        usage = "props <name>";
-        minWords = 2; 
-        maxWords = 2; 
+        usage = "props <name>"; minWords = 2; maxWords = 2;
     }
-
-
-    else if (command == "rm") { 
-        usage = "rm <name>"; 
-        minWords = 2;
-        maxWords = 2;
+    else if (command == "rm") {
+        usage = "rm <name>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "bin") {
-        usage = "bin";
-        minWords = 1; 
-        maxWords = 1;
+        usage = "bin"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "restore") { 
-        usage = "restore <n>";
-        minWords = 2; 
-        maxWords = 2; 
+    else if (command == "restore") {
+        usage = "restore <n>"; minWords = 2; maxWords = 2;
     }
-
-
-    else if (command == "emptybin") { 
-        usage = "emptybin";
-        minWords = 1;
-        maxWords = 1; 
+    else if (command == "emptybin") {
+        usage = "emptybin"; minWords = 1; maxWords = 1;
     }
-
-
     else if (command == "as add") {
-        usage = "as <author> add \"text\"";
-        minWords = 4;
-        maxWords = 4; 
+        usage = "as <author> add \"text\""; minWords = 4; maxWords = 4;
     }
-
-
     else if (command == "as insert") {
         usage = "as <author> insert <n> \"text\"";
-        minWords = 5; 
-        maxWords = 5;
+        minWords = 5; maxWords = 5;
     }
-
-
     else if (command == "as edit") {
         usage = "as <author> edit <n> \"text\"";
-        minWords = 5;
-        maxWords = 5;
+        minWords = 5; maxWords = 5;
     }
-
-
-    else if (command == "as delete") { 
-        usage = "as <author> delete <n>";
-        minWords = 4;
-        maxWords = 4;
+    else if (command == "as delete") {
+        usage = "as <author> delete <n>"; minWords = 4; maxWords = 4;
     }
-
-
     else if (command == "as embed") {
-        usage = "as <author> embed <name>";
-        minWords = 4; 
-        maxWords = 4; 
+        usage = "as <author> embed <name>"; minWords = 4; maxWords = 4;
     }
-
-
-    else if (command == "show") { 
-        usage = "show";
-        minWords = 1;
-        maxWords = 1;
+    else if (command == "show") {
+        usage = "show"; minWords = 1; maxWords = 1;
     }
-    else if (command == "authors") { 
-        usage = "authors";
-        minWords = 1; 
-        maxWords = 1; 
+    else if (command == "authors") {
+        usage = "authors"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "save") { 
-        usage = "save";
-        minWords = 1;
-        maxWords = 1;
+    else if (command == "save") {
+        usage = "save"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "discard") { 
-        usage = "discard";
-        minWords = 1; 
-        maxWords = 1; 
+    else if (command == "discard") {
+        usage = "discard"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "log") { 
-        usage = "log";
-        minWords = 1;
-        maxWords = 1;
+    else if (command == "log") {
+        usage = "log"; minWords = 1; maxWords = 1;
     }
-
-
     else if (command == "view") {
-        usage = "view <commit>";
-        minWords = 2; 
-        maxWords = 2;
+        usage = "view <commit>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "fork") {
-        usage = "fork <doc> <new-name>";
-        minWords = 3; 
-        maxWords = 3;
+        usage = "fork <doc> <new-name>"; minWords = 3; maxWords = 3;
     }
-
-
     else if (command == "common") {
-        usage = "common <doc1> <doc2>";
-        minWords = 3; 
-        maxWords = 3; 
+        usage = "common <doc1> <doc2>"; minWords = 3; maxWords = 3;
     }
-
-
     else if (command == "merge") {
         usage = "merge <incoming> into <current>";
-        minWords = 4;
-        maxWords = 4;
-    } 
-
-
-    else if (command == "search") { 
-        usage = "search <word>";
-        minWords = 2;
-        maxWords = 2; 
+        minWords = 4; maxWords = 4;
     }
-
-
+    else if (command == "search") {
+        usage = "search <word>"; minWords = 2; maxWords = 2;
+    }
     else if (command == "backlinks") {
-        usage = "backlinks";
-        minWords = 1;
-        maxWords = 1;
+        usage = "backlinks"; minWords = 1; maxWords = 1;
     }
-
-
     else if (command == "related") {
-        usage = "related <h>";
-        minWords = 2;
-        maxWords = 2;
+        usage = "related <h>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "broken") {
-        usage = "broken";
-        minWords = 1;
-        maxWords = 1;
+        usage = "broken"; minWords = 1; maxWords = 1;
     }
-
-
-    else if (command == "orphans") { 
-        usage = "orphans";
-        minWords = 1; 
-        maxWords = 1; 
+    else if (command == "orphans") {
+        usage = "orphans"; minWords = 1; maxWords = 1;
     }
-
-
     else if (command == "similar") {
-        usage = "similar <k> [percent]";
-        minWords = 2;
-        maxWords = 3;
+        usage = "similar <k> [percent]"; minWords = 2; maxWords = 3;
     }
-
-
     else if (command == "block") {
-        usage = "block <word>";
-        minWords = 2;
-        maxWords = 2;
+        usage = "block <word>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "unblock") {
-        usage = "unblock <word>";
-        minWords = 2;
-        maxWords = 2;
+        usage = "unblock <word>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "blocked") {
-        usage = "blocked";
-        minWords = 1;
-        maxWords = 1;
+        usage = "blocked"; minWords = 1; maxWords = 1;
     }
-
-
     else if (command == "fptest") {
         usage = "fptest <bloom|counting> <m> <k> <n>";
-        minWords = 5;
-        maxWords = 5;
+        minWords = 5; maxWords = 5;
     }
-
-
     else if (command == "check") {
-        usage = "check on|off";
-        minWords = 2;
-        maxWords = 2;
+        usage = "check on|off"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "fuzz") {
-        usage = "fuzz <seed> <count>";
-        minWords = 3;
-        maxWords = 3;
+        usage = "fuzz <seed> <count>"; minWords = 3; maxWords = 3;
     }
-
-
     else if (command == "run") {
-        usage = "run <file>";
-        minWords = 2;
-        maxWords = 2;
+        usage = "run <file>"; minWords = 2; maxWords = 2;
     }
-
-
     else if (command == "exit") {
-        usage = "exit";
-        minWords = 1;
-        maxWords = 1;
+        usage = "exit"; minWords = 1; maxWords = 1;
     }
-
 
     if (usage == nullptr) {
-        if (isAs) {
+        if (isAs)
             cout << "error: usage: " << asUsage << endl;
-        }
-        else {
+        else
             cout << "error: unknown command \"" << command << "\"" << endl;
-        }
         return;
     }
-
 
     if (n < minWords || n > maxWords) {
         cout << "error: usage: " << usage << endl;
         return;
     }
 
-
-    // checks shared by the "as" commands
-    if (command == "as insert" || command == "as edit" || command == "as delete") {
-        int linenumber = 0;
-        if (!convertToNumber(words.get(3).wordtext, linenumber)) {
+    if (command == "as insert" || command == "as edit" ||
+        command == "as delete") {
+        int lineNumber = 0;
+        if (!convertToNumber(words.get(3).wordtext, lineNumber)) {
             cout << "error: usage: " << usage << endl;
             return;
         }
     }
+
     if (isAs) {
         if (!isValidName(words.get(1).wordtext, 16, false)) {
-            cout << "error: invalid author \"" << words.get(1).wordtext << "\"" << endl;
+            cout << "error: invalid author \""
+                << words.get(1).wordtext << "\"" << endl;
             return;
         }
-        //=====================================================
-        // (Chunk 5 will add "error: no document is open" here)
-        //=====================================================
 
-
-        if (command == "as add" || command == "as insert" || command == "as edit") {
-            Word& text = words.get(n - 1); // these three end with a quoted text
+        if (command == "as add" || command == "as insert" ||
+            command == "as edit") {
+            Word& text = words.get(n - 1);
             if (text.wordkind != 1) {
                 cout << "error: text must be inside double quotes" << endl;
                 return;
             }
             if (text.wordtext.size() > 200) {
-                cout << "error: line text is longer than 200 characters" << endl;
+                cout << "error: line text is longer than 200 characters"
+                    << endl;
                 return;
             }
         }
     }
-
 
     if (command == "exit") {
         state.quit = true;
     }
     else if (command == "run") {
         ifstream file(words.get(1).wordtext.c_str());
+
         if (!file) {
-            cout << "error: " << words.get(1).wordtext << " does not exist" << endl;
+            cout << "error: " << words.get(1).wordtext
+                << " does not exist" << endl;
         }
-
-
         else if (state.activescriptDepth >= 8) {
             cout << "error: scripts are nested too deeply" << endl;
         }
-
-
         else {
             state.activescriptDepth++;
             processLines(file, true, state);
             state.activescriptDepth--;
         }
     }
+    else if (handleExplorerCommand(command, words, state)) {
+        // Explorer command handled.
+    }
     else {
-        //===========================================================
-        // placeholder: later chunks replace this, command by command
-        //===========================================================
-        cout << "[stub t=" << now(state) << "] " << command << " (" << n << " words)";
-        if (isAs && command != "as delete" && command != "as embed") {
+        // Placeholder for commands implemented in later chunks.
+        cout << "[stub t=" << now(state) << "] "
+            << command << " (" << n << " words)";
+        if (isAs && command != "as delete" && command != "as embed")
             cout << " text=[" << words.get(n - 1).wordtext << "]";
-        }
         cout << endl;
     }
 }
 
 
 void processLines(istream& in, bool showCommands, State& state) {
-    const char* prompt = "root $ ";
+    string prompt = state.explorer.prompt() + " $ ";
     string line;
     while (!state.quit) {
         if (!showCommands) {
@@ -1310,7 +1167,7 @@ void processLines(istream& in, bool showCommands, State& state) {
 
 
         if (!line.empty() && line[line.size() - 1] == '\r') {
-            line.erase(line.size() - 1); 
+            line.erase(line.size() - 1);
         }
 
 
