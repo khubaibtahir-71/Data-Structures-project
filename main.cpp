@@ -56,11 +56,15 @@ void operator delete[](void* p, size_t) {
 // Prints the report. Returns true when nothing leaked.
 bool trackerReport() {
     long long live = madeCount - freedCount;
-    cout << "allocations: " << madeCount << " made, " << freedCount << " freed, " << live << " live" << endl;
+
+    cout << "allocations: " << madeCount << " made, "
+         << freedCount << " freed, " << live << " live" << endl;
+
     if (live != 0) {
         cout << "LEAK: " << live << " live allocations" << endl;
         return false;
     }
+
     return true;
 }
 
@@ -772,11 +776,15 @@ void splitLine(const string& command, DynArray<Word>& commandWords) {
 
 
                 if (command[currentPosition] == '\\') {
-                    if (currentPosition + 1 < lineLength) {
-                        if (command[currentPosition + 1] == '"') {
-                            currentWord.wordtext += '"';
-                            currentPosition += 2;
-                        }
+                    if (currentPosition + 1 < lineLength &&
+                        command[currentPosition + 1] == '"') {
+                        currentWord.wordtext += '"';
+                        currentPosition += 2;
+                    }
+                    else {
+                        // Backslash is special only before a quote.
+                        currentWord.wordtext += '\\';
+                        currentPosition++;
                     }
                 }
                 else if (command[currentPosition] == '"') {
@@ -892,7 +900,9 @@ bool convertToNumber(const string& word, int& value) {
 void execute(const string& line, State& state) {
     DynArray<Word> words;
     splitLine(line, words);
-
+    if (words.isEmpty()) {
+        return;
+    }
 
     int n = words.size();
     string command = words.get(0).wordtext;
