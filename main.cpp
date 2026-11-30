@@ -614,18 +614,57 @@ void stableSort(DynArray<T>& list, Rule before) {
 }
 #include "explorer.h"
 
-// ======================================================================
-// Chunk 2: the console and parser
-// ======================================================================
-
-
-// The few values that every part of the console shares.
 struct State {
-    int currentTick = 0; // the time counter (goes up by 1 per command line)
-    bool quit = false; // set by the "exit" command
-    int activescriptDepth = 0; // how many "run" commands are active (stops endless loops)
+    int currentTick = 0;
+    bool quit = false;
+    int activescriptDepth = 0;
+    istream* input = nullptr;     // stream the current command line came from
+    bool echoAnswers = false;     // true when running a script (answers are echoed)
     Explorer explorer;
 };
+
+void processLines(istream& in, bool showCommands, State& state) {
+    istream* savedInput = state.input;
+    bool savedEcho = state.echoAnswers;
+    state.input = &in;
+    state.echoAnswers = showCommands;
+
+    string prompt = state.explorer.prompt() + " $ ";
+    string line;
+    while (!state.quit) {
+        if (!showCommands) {
+            cout << prompt;
+        }
+
+        if (!getline(in, line)) {
+            break;
+        }
+
+        if (!line.empty() && line[line.size() - 1] == '\r') {
+            line.erase(line.size() - 1);
+        }
+
+        bool blank = true;
+        for (int i = 0; i < (int)line.size(); i++) {
+            if (line[i] != ' ' && line[i] != '\t') {
+                blank = false;
+            }
+        }
+
+        if (blank || line[0] == '#') {
+            continue;
+        }
+
+        if (showCommands) {
+            cout << prompt << line << endl;
+        }
+        state.currentTick++;
+        execute(line, state);
+    }
+
+    state.input = savedInput;
+    state.echoAnswers = savedEcho;
+}
 
 
 // The spec says time must be read only through now().
