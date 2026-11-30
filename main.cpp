@@ -1,9 +1,9 @@
-﻿#include <iostream>
+#include <iostream>
 #include <string>
 #include <cstdlib>
 #include <fstream>
-#include "explorer.h"
 #include "DynArray.h"
+#include "AVL.h"
 using namespace std;
 
 
@@ -612,7 +612,7 @@ void stableSort(DynArray<T>& list, Rule before) {
         list.get(j + 1) = x; // drop the card into the gap
     }
 }
-
+#include "explorer.h"
 
 // ======================================================================
 // Chunk 2: the console and parser
