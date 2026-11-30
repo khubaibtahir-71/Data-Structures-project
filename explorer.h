@@ -2,12 +2,14 @@
 #include <iostream>
 #include <string>
 #include "DynArray.h"
+#include "AVL.h"
 using namespace std; 
 struct ExplorerNode {
     string name;
     bool isFolder;
     ExplorerNode* parent;
     DynArray<ExplorerNode*> children;
+    LineAVL text;
 
     unsigned long long fileId;
     unsigned long long rootCommitId;
@@ -153,37 +155,38 @@ public:
     }
 
     ExplorerNode* resolve(const string& path) {
-    if (path.empty()) return currentFolder;
+        if (path.empty()) return currentFolder;
 
-    string absolute = (!path.empty() && path[0] == '/')
-        ? "/" : pathOf(currentFolder);
+        string absolute = (!path.empty() && path[0] == '/')
+            ? "/" : pathOf(currentFolder);
 
-    int i = 0;
-    while (i < (int)path.size()) {
-        while (i < (int)path.size() && path[i] == '/') i++;
-        int start = i;
-        while (i < (int)path.size() && path[i] != '/') i++;
-        if (start == i) continue;
+        int i = 0;
+        while (i < (int)path.size()) {
+            while (i < (int)path.size() && path[i] == '/') i++;
+            int start = i;
+            while (i < (int)path.size() && path[i] != '/') i++;
+            if (start == i) continue;
 
-        string part = path.substr(start, i - start);
+            string part = path.substr(start, i - start);
 
-        if (part == ".") continue;
+            if (part == ".") continue;
 
-        if (part == "..") {
-            if (absolute != "/") {
-                int slash = (int)absolute.find_last_of('/');
-                absolute = (slash == 0) ? "/" : absolute.substr(0, slash);
+            if (part == "..") {
+                if (absolute != "/") {
+                    int slash = (int)absolute.find_last_of('/');
+                    absolute = (slash == 0) ? "/" : absolute.substr(0, slash);
+                }
+                continue;
             }
-            continue;
+
+            if (absolute != "/") absolute += "/";
+            absolute += part;
         }
 
-        if (absolute != "/") absolute += "/";
-        absolute += part;
+        ExplorerNode** found = pathTable.get(absolute);
+        return found == nullptr ? nullptr : *found;
     }
 
-    ExplorerNode** found = pathTable.get(absolute);
-    return found == nullptr ? nullptr : *found;
-}
     string prompt() const {
         DynArray<string> parts;
         for (ExplorerNode* n = currentFolder; n != root; n = n->parent)
@@ -402,7 +405,7 @@ public:
         return true;
     }
 
-    string properties(const string& path, string& errorText) const {
+    string properties(const string& path, string& errorText)  {
         ExplorerNode* node = resolve(path);
         if (node == nullptr) {
             errorText = path + " does not exist";
