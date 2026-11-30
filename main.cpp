@@ -802,6 +802,8 @@ bool convertToNumber(const string& word, int& value) {
     return true;
 }
 
+#include "Documents.h"
+
 bool handleExplorerCommand(const string& command,
     DynArray<Word>& words,
     State& state) {
@@ -919,6 +921,7 @@ bool handleExplorerCommand(const string& command,
 
     return false;
 }
+
 
 //4. Understand one command line, check it, run it
 void execute(const string& line, State& state) {
@@ -1140,6 +1143,10 @@ void execute(const string& line, State& state) {
     }
     else if (handleExplorerCommand(command, words, state)) {
         // Explorer command handled.
+    }
+    else if (handleExplorerCommand(command, words, state)) {
+    }
+    else if (handleDocumentCommand(command, words, state)) {
     }
     else {
         // Placeholder for commands implemented in later chunks.
