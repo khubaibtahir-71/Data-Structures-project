@@ -3,13 +3,15 @@
 #include <string>
 #include "DynArray.h"
 #include "AVL.h"
+//#include "Documents.h"
 using namespace std; 
+class DocumentData;
 struct ExplorerNode {
     string name;
     bool isFolder;
     ExplorerNode* parent;
     DynArray<ExplorerNode*> children;
-    LineAVL text;
+    DocumentData* document;
 
     unsigned long long fileId;
     unsigned long long rootCommitId;
@@ -25,8 +27,9 @@ struct ExplorerNode {
     ExplorerNode(const string& nodeName, bool folder, ExplorerNode* owner)
         : name(nodeName), isFolder(folder), parent(owner), fileId(0),
         rootCommitId(0), starred(false), lineCount(0), sizeBytes(0),
-        lastModifiedTick(0), binNumber(0) {
+        lastModifiedTick(0), binNumber(0), document(nullptr) {
     }
+    ~ExplorerNode();
 };
 
 
@@ -39,7 +42,6 @@ private:
 
     HashMap<string, ExplorerNode*> pathTable;
     unsigned long long nextFileId;
-    unsigned long long nextCommitId;
     int nextBinNumber;
     int documentCount;
 
@@ -129,7 +131,7 @@ public:
         : root(new ExplorerNode("", true, nullptr)),
         binRoot(new ExplorerNode("", true, nullptr)),
         currentFolder(root), currentDocument(nullptr),
-        nextFileId(1), nextCommitId(1), nextBinNumber(1),
+        nextFileId(1), nextBinNumber(1),
         documentCount(0) {
         pathTable.put("/", root);
     }
@@ -215,32 +217,8 @@ public:
         }
         return "root > ... > " + tail;
     }
-
     bool create(const string& name, bool folder, int tick,
-        string& errorText, string& confirmation) {
-        if (findChild(currentFolder, name) != nullptr) {
-            errorText = name + " already exists in " + pathOf(currentFolder);
-            return false;
-        }
-        if (!folder && documentCount >= 50) {
-            errorText = "limit of 50 documents reached";
-            return false;
-        }
-
-        ExplorerNode* node = new ExplorerNode(name, folder, currentFolder);
-        if (!folder) {
-            node->fileId = nextFileId++;
-            node->rootCommitId = nextCommitId++;
-            node->lastModifiedTick = tick;
-            documentCount++;
-            confirmation = "created " + name + " (F" +
-                to_string((long long)node->fileId) + ")";
-        }
-
-        currentFolder->children.push(node);
-        addPaths(node);
-        return true;
-    }
+        string& errorText, string& confirmation);
 
     bool changeFolder(const string& path, string& errorText) {
         ExplorerNode* node = resolve(path);
