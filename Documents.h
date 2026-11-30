@@ -139,20 +139,40 @@ private:
         }
     }
 
-    static void releaseCommit(Commit* commit) {
-        if (commit == nullptr)
-            return;
+    // Uses its own stack, so a long history cannot overflow the call stack.
+    static void releaseCommit(Commit* start) {
+        DynArray<Commit*> pending;
+        pending.push(start);
 
-        commit->referenceCount--;
-        if (commit->referenceCount > 0)
-            return;
+        while (!pending.isEmpty()) {
+            Commit* commit = pending.pop();
 
-        Commit* firstParent = commit->parent1;
-        Commit* secondParent = commit->parent2;
-        delete commit;
+            if (commit == nullptr)
+                continue;
 
-        releaseCommit(firstParent);
-        releaseCommit(secondParent);
+            commit->referenceCount--;
+            if (commit->referenceCount > 0)
+                continue; // someone else still needs it
+
+            pending.push(commit->parent1);
+            pending.push(commit->parent2);
+            delete commit;
+        }
+    }
+
+    // Rebuilds the text by replaying first parents, oldest commit first.
+    void replay(Commit* target) {
+        DynArray<Commit*> chain;
+
+        for (Commit* c = target; c != nullptr; c = c->parent1)
+            chain.push(c);
+
+        while (!chain.isEmpty()) {
+            Commit* c = chain.pop();
+
+            for (int i = 0; i < c->operations.size(); i++)
+                apply(c->operations.get(i));
+        }
     }
 
 public:
@@ -164,6 +184,84 @@ public:
     DocumentData(int creationTick) {
         head = new Commit(nextCommitID()++, nullptr, nullptr,
             creationTick, 0);
+    }
+
+// A document that starts at an existing commit (used by fork and view).
+    explicit DocumentData(Commit* sharedHead) {
+        head = sharedHead;
+        head->referenceCount++;
+        replay(head);
+    }
+
+    // Fills history with start and all its ancestors, each exactly once.
+    // history must be empty. The array also serves as the BFS queue.
+    static void collectHistory(Commit* start, DynArray<Commit*>& history,
+        HashMap<unsigned long long, bool>& seen) {
+        history.push(start);
+        seen.put(start->commitID, true);
+
+        for (int i = 0; i < history.size(); i++) {
+            Commit* current = history.get(i);
+            Commit* parents[2] = { current->parent1, current->parent2 };
+
+            for (int p = 0; p < 2; p++) {
+                if (parents[p] != nullptr &&
+                    !seen.contains(parents[p]->commitID)) {
+                    seen.put(parents[p]->commitID, true);
+                    history.push(parents[p]);
+                }
+            }
+        }
+    }
+
+    // Returns the commit with this ID if it is in head's history.
+    Commit* findInHistory(unsigned long long id) {
+        DynArray<Commit*> history;
+        HashMap<unsigned long long, bool> seen;
+        collectHistory(head, history, seen);
+
+        for (int i = 0; i < history.size(); i++) {
+            if (history.get(i)->commitID == id)
+                return history.get(i);
+        }
+
+        return nullptr;
+    }
+
+    // Deepest shared ancestor; on equal depth, the larger ID wins.
+    // Returns nullptr if the two histories share nothing.
+    static Commit* commonAncestor(Commit* first, Commit* second) {
+        DynArray<Commit*> firstHistory;
+        HashMap<unsigned long long, bool> firstSeen;
+        collectHistory(first, firstHistory, firstSeen);
+
+        DynArray<Commit*> secondHistory;
+        HashMap<unsigned long long, bool> secondSeen;
+        collectHistory(second, secondHistory, secondSeen);
+
+        Commit* best = nullptr;
+
+        for (int i = 0; i < secondHistory.size(); i++) {
+            Commit* candidate = secondHistory.get(i);
+
+            if (!firstSeen.contains(candidate->commitID))
+                continue;
+
+            if (best == nullptr || candidate->depth > best->depth ||
+                (candidate->depth == best->depth &&
+                    candidate->commitID > best->commitID))
+                best = candidate;
+        }
+
+        return best;
+    }
+
+    void printLines() {
+        for (int i = 1; i <= text.size(); i++) {
+            LineAVL::Node* line = text.select(i);
+            cout << i << " [" << line->author << "] "
+                << line->text << endl;
+        }
     }
 
     ~DocumentData() {
@@ -494,5 +592,185 @@ inline bool handleDocumentCommand(const string& command,
         cout << "error: " << result << endl;
     }
 
+    return true;
+}
+
+// ======================================================================
+// Chunk 6: commit DAG commands
+// ======================================================================
+
+inline bool Explorer::forkDocument(const string& sourcePath,
+    const string& newName, int tick,
+    string& errorText, string& confirmation) {
+    ExplorerNode* source = resolve(sourcePath);
+
+    if (source == nullptr) {
+        errorText = sourcePath + " does not exist";
+        return false;
+    }
+    if (source->isFolder) {
+        errorText = source->name + " is a folder, not a document";
+        return false;
+    }
+    if (findChild(currentFolder, newName) != nullptr) {
+        errorText = newName + " already exists in " + pathOf(currentFolder);
+        return false;
+    }
+    if (documentCount >= 50) {
+        errorText = "limit of 50 documents reached";
+        return false;
+    }
+
+    ExplorerNode* node = new ExplorerNode(newName, false, currentFolder);
+
+    // Shares the saved history; staged edits are not copied.
+    node->document = new DocumentData(source->document->head);
+    node->rootCommitId = node->document->head->commitID;
+    node->fileId = nextFileId++;
+    node->lastModifiedTick = tick;
+    updateDocumentStats(node);
+    documentCount++;
+
+    currentFolder->children.push(node);
+    addPaths(node);
+
+    confirmation = "forked " + source->name + " into " + newName +
+        " (F" + to_string((long long)node->fileId) + ") at c" +
+        to_string((long long)node->rootCommitId);
+    return true;
+}
+
+
+inline void printLog(DocumentData* document) {
+    DynArray<Commit*> history;
+    HashMap<unsigned long long, bool> seen;
+    DocumentData::collectHistory(document->head, history, seen);
+
+    // Newest first: a child always has a larger ID than its parents.
+    stableSort(history, [](Commit* a, Commit* b) {
+        return a->commitID > b->commitID;
+        });
+
+    for (int i = 0; i < history.size(); i++) {
+        Commit* c = history.get(i);
+        int operationCount = c->operations.size();
+
+        cout << "c" << c->commitID << " t=" << c->tick << " "
+            << operationCount << (operationCount == 1 ? " op" : " ops");
+
+        if (c->parent1 != nullptr)
+            cout << " parent c" << c->parent1->commitID;
+        if (c->parent2 != nullptr)
+            cout << " + c" << c->parent2->commitID;
+        if (c == document->head)
+            cout << " (head)";
+
+        cout << endl;
+    }
+}
+
+
+// Finds a document by path. Prints the error itself when it fails.
+inline ExplorerNode* findDocument(const string& path, State& state) {
+    ExplorerNode* node = state.explorer.resolve(path);
+
+    if (node == nullptr) {
+        cout << "error: " << path << " does not exist" << endl;
+        return nullptr;
+    }
+    if (node->isFolder) {
+        cout << "error: " << node->name
+            << " is a folder, not a document" << endl;
+        return nullptr;
+    }
+
+    return node;
+}
+
+
+inline bool handleCommitCommand(const string& command,
+    DynArray<Word>& words,
+    State& state) {
+    if (command == "fork") {
+        string newName = words.get(2).wordtext;
+
+        if (!isValidName(newName, 32, true)) {
+            cout << "error: invalid name \"" << newName << "\"" << endl;
+            return true;
+        }
+
+        string errorText;
+        string confirmation;
+
+        if (!state.explorer.forkDocument(words.get(1).wordtext, newName,
+            now(state), errorText, confirmation))
+            cout << "error: " << errorText << endl;
+        else
+            cout << confirmation << endl;
+
+        return true;
+    }
+
+    if (command == "common") {
+        ExplorerNode* first = findDocument(words.get(1).wordtext, state);
+        if (first == nullptr)
+            return true;
+
+        ExplorerNode* second = findDocument(words.get(2).wordtext, state);
+        if (second == nullptr)
+            return true;
+
+        Commit* shared = DocumentData::commonAncestor(
+            first->document->head, second->document->head);
+
+        if (shared == nullptr)
+            cout << "no common commit" << endl;
+        else
+            cout << "common c" << shared->commitID << endl;
+
+        return true;
+    }
+
+    if (command != "log" && command != "view")
+        return false;
+
+    ExplorerNode* file = state.explorer.getCurrentDocument();
+
+    if (file == nullptr || file->document == nullptr) {
+        cout << "error: no document is open" << endl;
+        return true;
+    }
+
+    if (command == "log") {
+        printLog(file->document);
+        return true;
+    }
+
+    // view accepts both "3" and "c3".
+    string text = words.get(1).wordtext;
+    if (!text.empty() && text[0] == 'c')
+        text = text.substr(1);
+
+    int number = 0;
+    if (!convertToNumber(text, number)) {
+        cout << "error: usage: view <commit>" << endl;
+        return true;
+    }
+
+    Commit* target = file->document->findInHistory(number);
+
+    if (target == nullptr) {
+        cout << "error: commit c" << number
+            << " is not in the history of " << file->name << endl;
+        return true;
+    }
+
+    // A temporary copy: the open document and its staged edits stay as
+    // they are. Its destructor gives the commit reference back.
+    DocumentData snapshot(target);
+    snapshot.printLines();
+
+    cout << file->name << " | viewing c" << target->commitID
+        << " | " << snapshot.lineCount() << " lines" << endl;
     return true;
 }
