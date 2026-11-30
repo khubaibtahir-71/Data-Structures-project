@@ -1141,12 +1141,9 @@ void execute(const string& line, State& state) {
             state.activescriptDepth--;
         }
     }
-    else if (handleExplorerCommand(command, words, state)) {
-        // Explorer command handled.
-    }
-    else if (handleExplorerCommand(command, words, state)) {
-    }
     else if (handleDocumentCommand(command, words, state)) {
+    }
+    else if (handleCommitCommand(command, words, state)) {
     }
     else {
         // Placeholder for commands implemented in later chunks.
