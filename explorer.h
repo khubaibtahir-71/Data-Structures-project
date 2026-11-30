@@ -141,6 +141,9 @@ public:
         destroyTree(binRoot);
     }
 
+bool forkDocument(const string& sourcePath, const string& newName,
+        int tick, string& errorText, string& confirmation);
+
     Explorer(const Explorer&) = delete;
     Explorer& operator=(const Explorer&) = delete;
 
