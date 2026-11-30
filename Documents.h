@@ -595,10 +595,6 @@ inline bool handleDocumentCommand(const string& command,
     return true;
 }
 
-// ======================================================================
-// Chunk 6: commit DAG commands
-// ======================================================================
-
 inline bool Explorer::forkDocument(const string& sourcePath,
     const string& newName, int tick,
     string& errorText, string& confirmation) {
@@ -765,8 +761,6 @@ inline bool handleCommitCommand(const string& command,
         return true;
     }
 
-    // A temporary copy: the open document and its staged edits stay as
-    // they are. Its destructor gives the commit reference back.
     DocumentData snapshot(target);
     snapshot.printLines();
 
