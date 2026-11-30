@@ -272,6 +272,33 @@ public:
         return text.size();
     }
 
+// Creates the merge commit and brings the document to the merged text.
+    // appliedOps are the ops that were applied to the working copy, in order,
+    // so replaying them here gives exactly the same text.
+    unsigned long long completeMerge(Commit* incomingHead,
+        RingQueue<Operation>& appliedOps, int commandTick) {
+        int deeper = head->depth > incomingHead->depth
+            ? head->depth : incomingHead->depth;
+
+        Commit* mergeHead = new Commit(nextCommitID()++, head, incomingHead,
+            commandTick, deeper + 1);
+
+        for (int i = 0; i < appliedOps.size(); i++) {
+            mergeHead->operations.push(appliedOps.get(i));
+            apply(appliedOps.get(i));
+        }
+
+        // Old head: gains a child (the merge commit), loses the document pointer.
+        head->referenceCount++;
+        head->referenceCount--;
+
+        // Incoming head: gains a child.
+        incomingHead->referenceCount++;
+
+        head = mergeHead;
+        return mergeHead->commitID;
+    }
+
     bool insert(int lineNumber, const string& lineText,
         const string& author, string& result) {
         int count = text.size();
@@ -766,5 +793,478 @@ inline bool handleCommitCommand(const string& command,
 
     cout << file->name << " | viewing c" << target->commitID
         << " | " << snapshot.lineCount() << " lines" << endl;
+    return true;
+}
+
+enum MergeAnswer {
+    MERGE_KEEP = 1,
+    MERGE_TAKE = 2
+};
+
+// What the target branch did to one line since the common history.
+struct MergeTouch {
+    bool edited;
+    bool deleted;
+    unsigned long long previousID; // prevLineID of the target's DeleteLine
+
+    MergeTouch() {
+        edited = false;
+        deleted = false;
+        previousID = 0;
+    }
+};
+
+inline bool mergeCollectAncestors(Commit* start,
+    HashMap<unsigned long long, int>& seen,
+    HashMap<unsigned long long, int>* other) {
+    bool shared = false;
+    Stack<Commit*> pending;
+    pending.push(start);
+
+    while (!pending.isEmpty()) {
+        Commit* commit = pending.pop();
+
+        if (commit == nullptr || seen.contains(commit->commitID))
+            continue;
+
+        seen.put(commit->commitID, 1);
+
+        if (other != nullptr && other->contains(commit->commitID))
+            shared = true;
+
+        pending.push(commit->parent1);
+        pending.push(commit->parent2);
+    }
+
+    return shared;
+}
+
+inline string mergeQuote(const string& text) {
+    return "\"" + text + "\"";
+}
+
+// The working copy of the target plus everything a merge remembers.
+class MergeSession {
+public:
+    LineAVL text;
+    HashMap<unsigned long long, LineAVL::Node*> lineMap;
+    HashMap<unsigned long long, MergeTouch> touched;
+    HashMap<unsigned long long, int> answers; // remembered per LineID
+    RingQueue<Operation> applied;
+
+    int skipped;
+    int kept;
+    int noted;
+    bool aborted;
+    istream* input;
+    bool echo;
+
+    MergeSession(istream* source, bool echoAnswers) {
+        skipped = 0;
+        kept = 0;
+        noted = 0;
+        aborted = false;
+        input = source;
+        echo = echoAnswers;
+    }
+
+    // Deep copy of the target's tree (same LineIDs, same order).
+    void copyFrom(LineAVL& source) {
+        LineAVL::Node* last = nullptr;
+        int count = source.size();
+
+        for (int i = 1; i <= count; i++) {
+            LineAVL::Node* line = source.select(i);
+            last = text.insertAfter(last, line->lineID,
+                line->text, line->author);
+            lineMap.put(line->lineID, last);
+        }
+    }
+
+    // Walk the target's first-parent chain until a commit the incoming
+    // branch already has; remember every line it edited or deleted.
+    void collectTouched(Commit* targetHead,
+        HashMap<unsigned long long, int>& incomingSeen) {
+        Commit* commit = targetHead;
+
+        while (commit != nullptr &&
+            !incomingSeen.contains(commit->commitID)) {
+            for (int i = commit->operations.size() - 1; i >= 0; i--) {
+                Operation& op = commit->operations.get(i);
+
+                if (op.type == INSERT_LINE)
+                    continue;
+
+                MergeTouch* info = touched.get(op.lineID);
+                if (info == nullptr) {
+                    touched.put(op.lineID, MergeTouch());
+                    info = touched.get(op.lineID);
+                }
+
+                if (op.type == EDIT_LINE) {
+                    info->edited = true;
+                }
+                else if (!info->deleted) {
+                    // newest delete of this line wins
+                    info->deleted = true;
+                    info->previousID = op.previousID;
+                }
+            }
+            commit = commit->parent1;
+        }
+    }
+
+    void replayCommit(Commit* commit) {
+        for (int i = 0; i < commit->operations.size() && !aborted; i++)
+            replayOp(commit->operations.get(i));
+    }
+
+private:
+    LineAVL::Node* find(unsigned long long id) {
+        LineAVL::Node** found = lineMap.get(id);
+        return found == nullptr ? nullptr : *found;
+    }
+
+    // Reads one answer line. Returns false at end of input.
+    bool readAnswer(string& answer) {
+        string line;
+
+        while (true) {
+            if (input == nullptr || !getline(*input, line))
+                return false;
+
+            if (!line.empty() && line[line.size() - 1] == '\r')
+                line.erase(line.size() - 1);
+
+            int a = 0;
+            int b = (int)line.size();
+            while (a < b && (line[a] == ' ' || line[a] == '\t')) a++;
+            while (b > a && (line[b - 1] == ' ' || line[b - 1] == '\t')) b--;
+            string trimmed = line.substr(a, b - a);
+
+            // In a script, blank and # lines are skipped silently.
+            if (echo && (trimmed.empty() || trimmed[0] == '#'))
+                continue;
+
+            if (echo)
+                cout << trimmed << endl;
+
+            answer = trimmed;
+            return true;
+        }
+    }
+
+    // Returns MERGE_KEEP, MERGE_TAKE, or 0 when the merge was aborted.
+    int decide(unsigned long long id, const char* kind,
+        const string& currentShown, const string& incomingShown) {
+        int* remembered = answers.get(id);
+        if (remembered != nullptr)
+            return *remembered;
+
+        cout << "conflict on L" << id << " (" << kind << ")" << endl;
+        cout << "current : " << currentShown << endl;
+        cout << "incoming: " << incomingShown << endl;
+
+        string prompt = "choose keep or take (or abort): ";
+
+        while (true) {
+            cout << prompt;
+
+            string answer;
+            if (!readAnswer(answer)) {
+                cout << endl;      // script ended while waiting: abort
+                aborted = true;
+                return 0;
+            }
+
+            if (answer == "keep") {
+                answers.put(id, MERGE_KEEP);
+                return MERGE_KEEP;
+            }
+            if (answer == "take") {
+                answers.put(id, MERGE_TAKE);
+                return MERGE_TAKE;
+            }
+            if (answer == "abort") {
+                aborted = true;
+                return 0;
+            }
+
+            prompt = "choose keep, take or abort: ";
+        }
+    }
+
+    // Inserts into the working copy and records the op that was applied.
+    void addLine(LineAVL::Node* anchor, unsigned long long id,
+        const string& lineText, const string& author) {
+        LineAVL::Node* added = text.insertAfter(anchor, id, lineText, author);
+        lineMap.put(id, added);
+
+        Operation op;
+        op.type = INSERT_LINE;
+        op.lineID = id;
+        op.anchorID = anchor == nullptr ? 0 : anchor->lineID;
+        op.newText = lineText;
+        op.newAuthor = author;
+        applied.push(op);
+    }
+
+    void removeLine(LineAVL::Node* line) {
+        int rank = text.rank(line);
+        LineAVL::Node* previous = rank > 1 ? text.select(rank - 1) : nullptr;
+
+        Operation op;
+        op.type = DELETE_LINE;
+        op.lineID = line->lineID;
+        op.previousID = previous == nullptr ? 0 : previous->lineID;
+        op.oldText = line->text;
+        op.oldAuthor = line->author;
+        applied.push(op);
+
+        lineMap.remove(line->lineID);
+        text.erase(line);
+    }
+
+    void changeLine(LineAVL::Node* line, const Operation& incomingOp) {
+        Operation op;
+        op.type = EDIT_LINE;
+        op.lineID = line->lineID;
+        op.oldText = line->text;          // taken from the working copy
+        op.newText = incomingOp.newText;
+        op.oldAuthor = line->author;
+        op.newAuthor = incomingOp.newAuthor;
+        applied.push(op);
+
+        line->text = incomingOp.newText;
+        line->author = incomingOp.newAuthor;
+    }
+
+    void replayOp(const Operation& op) {
+        if (op.type == INSERT_LINE)
+            replayInsert(op);
+        else if (op.type == DELETE_LINE)
+            replayDelete(op);
+        else
+            replayEdit(op);
+    }
+
+    void replayInsert(const Operation& op) {
+        if (find(op.lineID) != nullptr) {
+            skipped++;
+            return;
+        }
+
+        LineAVL::Node* anchor = nullptr;
+
+        if (op.anchorID != 0) {
+            anchor = find(op.anchorID);
+
+            if (anchor == nullptr) {
+                // anchor was deleted on the target: append at the end
+                anchor = text.select(text.size());
+                cout << "note: L" << op.lineID
+                    << " appended at the end because its anchor L"
+                    << op.anchorID << " no longer exists" << endl;
+                noted++;
+            }
+        }
+
+        addLine(anchor, op.lineID, op.newText, op.newAuthor);
+    }
+
+    void replayDelete(const Operation& op) {
+        LineAVL::Node* line = find(op.lineID);
+
+        if (line == nullptr) {
+            skipped++;
+            return;
+        }
+
+        MergeTouch* info = touched.get(op.lineID);
+
+        if (info != nullptr && info->edited) {
+            int answer = decide(op.lineID, "delete vs edit",
+                mergeQuote(line->text), "(deleted)");
+
+            if (answer != MERGE_TAKE) {
+                if (answer == MERGE_KEEP)
+                    kept++;
+                return;
+            }
+        }
+
+        removeLine(line);
+    }
+
+    void replayEdit(const Operation& op) {
+        LineAVL::Node* line = find(op.lineID);
+        MergeTouch* info = touched.get(op.lineID);
+
+        if (line != nullptr) {
+            if (line->text == op.newText) {
+                skipped++;
+                return;
+            }
+
+            if (info != nullptr && info->edited) {
+                int answer = decide(op.lineID, "edit vs edit",
+                    mergeQuote(line->text), mergeQuote(op.newText));
+
+                if (answer != MERGE_TAKE) {
+                    if (answer == MERGE_KEEP)
+                        kept++;
+                    return;
+                }
+            }
+
+            changeLine(line, op);
+            return;
+        }
+
+        // The line is missing from the working copy.
+        if (info == nullptr || !info->deleted) {
+            skipped++;
+            return;
+        }
+
+        int answer = decide(op.lineID, "edit vs delete",
+            "(deleted)", mergeQuote(op.newText));
+
+        if (answer != MERGE_TAKE) {
+            if (answer == MERGE_KEEP)
+                kept++;
+            return;
+        }
+
+        // take: re-insert the line after the target DeleteLine's prevLineID,
+        // or at the end if that line is gone.
+        LineAVL::Node* anchor = nullptr;
+
+        if (info->previousID != 0) {
+            anchor = find(info->previousID);
+            if (anchor == nullptr)
+                anchor = text.select(text.size());
+        }
+
+        addLine(anchor, op.lineID, op.newText, op.newAuthor);
+    }
+};
+
+
+inline bool handleMergeCommand(const string& command,
+    DynArray<Word>& words,
+    State& state) {
+    if (command != "merge")
+        return false;
+
+    if (words.get(2).wordtext != "into") {
+        cout << "error: usage: merge <incoming> into <current>" << endl;
+        return true;
+    }
+
+    Explorer& explorer = state.explorer;
+    string incomingPath = words.get(1).wordtext;
+    string currentPath = words.get(3).wordtext;
+
+    ExplorerNode* incoming = explorer.resolve(incomingPath);
+    ExplorerNode* current = explorer.resolve(currentPath);
+
+    if (incoming == nullptr) {
+        cout << "error: " << incomingPath << " does not exist" << endl;
+        return true;
+    }
+    if (current == nullptr) {
+        cout << "error: " << currentPath << " does not exist" << endl;
+        return true;
+    }
+    if (incoming->isFolder) {
+        cout << "error: " << incoming->name
+            << " is a folder, not a document" << endl;
+        return true;
+    }
+    if (current->isFolder) {
+        cout << "error: " << current->name
+            << " is a folder, not a document" << endl;
+        return true;
+    }
+    if (incoming == current) {
+        cout << "error: a document cannot be merged into itself" << endl;
+        return true;
+    }
+
+    DocumentData* source = incoming->document;
+    DocumentData* target = current->document;
+
+    if (source->staged.size() > 0) {
+        cout << "error: " << incoming->name
+            << " has staged changes; save or discard first" << endl;
+        return true;
+    }
+    if (target->staged.size() > 0) {
+        cout << "error: " << current->name
+            << " has staged changes; save or discard first" << endl;
+        return true;
+    }
+
+    // Ancestor sets of both heads (through all parents).
+    HashMap<unsigned long long, int> targetSeen;
+    HashMap<unsigned long long, int> incomingSeen;
+
+    mergeCollectAncestors(target->head, targetSeen, nullptr);
+    bool shared = mergeCollectAncestors(source->head, incomingSeen,
+        &targetSeen);
+
+    if (!shared) {
+        cout << "error: " << incoming->name << " and " << current->name
+            << " share no common ancestor" << endl;
+        return true;
+    }
+
+    if (targetSeen.contains(source->head->commitID)) {
+        cout << "already up to date" << endl;
+        return true;
+    }
+
+    // Working copy and target touched set.
+    MergeSession session(state.input, state.echoAnswers);
+    session.copyFrom(target->text);
+    session.collectTouched(target->head, incomingSeen);
+
+    // Incoming first-parent chain up to a commit the target already has,
+    // replayed oldest first.
+    Stack<Commit*> chain;
+    for (Commit* commit = source->head;
+        commit != nullptr && !targetSeen.contains(commit->commitID);
+        commit = commit->parent1) {
+        chain.push(commit);
+    }
+
+    while (!chain.isEmpty() && !session.aborted)
+        session.replayCommit(chain.pop());
+
+    if (session.aborted) {
+        cout << "merge aborted, nothing changed" << endl;
+        return true;
+    }
+
+    if (session.text.size() > 5000) {
+        cout << "error: merge would exceed 5000 lines; nothing changed"
+            << endl;
+        return true;
+    }
+
+    int appliedCount = session.applied.size();
+    unsigned long long commitID = target->completeMerge(
+        source->head, session.applied, now(state));
+
+    current->rootCommitId = commitID;
+    current->lastModifiedTick = now(state);
+    updateDocumentStats(current);
+
+    cout << "merged " << incoming->name << " into " << current->name
+        << " as c" << commitID << ": " << appliedCount << " applied, "
+        << session.skipped << " skipped, " << session.kept << " kept, "
+        << session.noted << " noted" << endl;
+
     return true;
 }
