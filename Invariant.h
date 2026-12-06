@@ -373,43 +373,94 @@ inline void checkAfterCommand(State& state) {
 }
 inline void addFuzzScenario(DynArray<string>& commands,
     int number, unsigned long long& randomState) {
+    // The required generator: state = (state * 1103515245 + 12345) mod 2^31.
+    auto nextRandom = [&randomState]() {
+        randomState =
+            (randomState * 1103515245ULL + 12345ULL) & 0x7fffffffULL;
+        return randomState;
+        };
+
     string doc = "doc" + to_string((long long)number) + ".txt";
     string fork = "fork" + to_string((long long)number) + ".txt";
     string folder = "folder" + to_string((long long)number);
     string word = "spam" + to_string((long long)number);
 
-    commands.push("new " + doc);
+    // These independent actions vary in order.
+    if (nextRandom() % 2 == 0) {
+        commands.push("mkdir " + folder);
+        commands.push("new " + doc);
+    }
+    else {
+        commands.push("new " + doc);
+        commands.push("mkdir " + folder);
+    }
+
     commands.push("open " + doc);
     commands.push("as alice add \"start" +
         to_string((long long)number) + "\"");
     commands.push("save");
     commands.push("fork " + doc + " " + fork);
-    commands.push("open " + doc);
-    commands.push("as bob edit 1 \"base" +
-        to_string((long long)number) + "\"");
-    commands.push("save");
-    commands.push("open " + fork);
-    commands.push("as carol edit 1 \"branch" +
-        to_string((long long)number) + "\"");
-    commands.push("save");
+
+    // Edit the two branches in either order.
+    if (nextRandom() % 2 == 0) {
+        commands.push("open " + doc);
+        commands.push("as bob edit 1 \"base" +
+            to_string((long long)number) + "\"");
+        commands.push("save");
+
+        commands.push("open " + fork);
+        commands.push("as carol edit 1 \"branch" +
+            to_string((long long)number) + "\"");
+        commands.push("save");
+    }
+    else {
+        commands.push("open " + fork);
+        commands.push("as carol edit 1 \"branch" +
+            to_string((long long)number) + "\"");
+        commands.push("save");
+
+        commands.push("open " + doc);
+        commands.push("as bob edit 1 \"base" +
+            to_string((long long)number) + "\"");
+        commands.push("save");
+    }
+
     commands.push("merge " + doc + " into " + fork);
+    commands.push(nextRandom() % 2 == 0 ? "take" : "keep");
 
-    randomState = (randomState * 1103515245ULL + 12345ULL) &
-        0x7fffffffULL;
-    commands.push(randomState % 2 == 0 ? "take" : "keep");
+    // Move the temporary insert/delete/discard before or after the embed.
+    if (nextRandom() % 2 == 0) {
+        commands.push("as alice insert 2 \"temporary\"");
+        commands.push("as bob delete 2");
+        commands.push("discard");
+        commands.push("as carol embed " + doc);
+        commands.push("save");
+    }
+    else {
+        commands.push("as carol embed " + doc);
+        commands.push("save");
+        commands.push("as alice insert 2 \"temporary\"");
+        commands.push("as bob delete 2");
+        commands.push("discard");
+    }
 
-    commands.push("as carol embed " + doc);
-    commands.push("save");
-    commands.push("as alice insert 2 \"temporary\"");
-    commands.push("as bob delete 2");
-    commands.push("discard");
     commands.push("star " + doc);
     commands.push("unstar " + doc);
-    commands.push("mkdir " + folder);
-    commands.push("block " + word);
-    commands.push("unblock " + word);
+
+    // Sometimes block before the document operations, sometimes after.
+    // Keep the command count the same in either order.
+    if (nextRandom() % 2 == 0) {
+        commands.push("block " + word);
+        commands.push("unblock " + word);
+    }
+    else {
+        commands.push("unblock " + word);
+        commands.push("block " + word);
+    }
+
     commands.push("rm " + fork);
-    commands.push("restore " + to_string((long long)(3 * number + 1)));
+    commands.push("restore " +
+        to_string((long long)(3 * number + 1)));
     commands.push("open " + fork);
     commands.push("rm " + fork);
     commands.push("rm " + doc);
