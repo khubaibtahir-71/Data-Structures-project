@@ -329,6 +329,7 @@ inline bool handleCheckCommand(const string& command,
 
     if (words.get(1).wordtext == "on") {
         state.checkingEnabled = true;
+        state.skipInvariantCheck = true;
         state.checkedCommands = 0;
         state.invariantFailed = false;
         cout << "checking invariants" << endl;
@@ -345,6 +346,10 @@ inline bool handleCheckCommand(const string& command,
 }
 
 inline void checkAfterCommand(State& state) {
+    if (state.skipInvariantCheck) {
+        state.skipInvariantCheck = false;
+        return;
+    }
     if (!state.checkingEnabled || state.invariantFailed)
         return;
 
