@@ -403,6 +403,21 @@ public:
         delete[] buckets;
     }
 
+    void clear() {
+        for (int b = 0; b < bucketCount; b++) {
+            Node* node = buckets[b];
+            while (node != nullptr) {
+                Node* following = node->next;
+                delete node;
+                node = following;
+            }
+        }
+
+        delete[] buckets;
+        buckets = nullptr;
+        bucketCount = 0;
+        count = 0;
+    }
 
     HashMap(const HashMap&) = delete;
     HashMap& operator=(const HashMap&) = delete;
@@ -614,57 +629,24 @@ void stableSort(DynArray<T>& list, Rule before) {
 }
 #include "explorer.h"
 
+// ======================================================================
+// Chunk 2: the console and parser
+// ======================================================================
+
+
+// The few values that every part of the console shares.
 struct State {
-    int currentTick = 0;
-    bool quit = false;
-    int activescriptDepth = 0;
-    istream* input = nullptr;     // stream the current command line came from
-    bool echoAnswers = false;     // true when running a script (answers are echoed)
+    int currentTick = 0; // the time counter (goes up by 1 per command line)
+    bool quit = false; // set by the "exit" command
+    int activescriptDepth = 0; // how many "run" commands are active (stops endless loops)
     Explorer explorer;
+    istream* mergeInput = nullptr;
+    bool echoMergeAnswers = false;
+    bool checkingEnabled = false;
+    bool invariantFailed = false;
+    int checkedCommands = 0;
 };
 
-void processLines(istream& in, bool showCommands, State& state) {
-    istream* savedInput = state.input;
-    bool savedEcho = state.echoAnswers;
-    state.input = &in;
-    state.echoAnswers = showCommands;
-
-    string prompt = state.explorer.prompt() + " $ ";
-    string line;
-    while (!state.quit) {
-        if (!showCommands) {
-            cout << prompt;
-        }
-
-        if (!getline(in, line)) {
-            break;
-        }
-
-        if (!line.empty() && line[line.size() - 1] == '\r') {
-            line.erase(line.size() - 1);
-        }
-
-        bool blank = true;
-        for (int i = 0; i < (int)line.size(); i++) {
-            if (line[i] != ' ' && line[i] != '\t') {
-                blank = false;
-            }
-        }
-
-        if (blank || line[0] == '#') {
-            continue;
-        }
-
-        if (showCommands) {
-            cout << prompt << line << endl;
-        }
-        state.currentTick++;
-        execute(line, state);
-    }
-
-    state.input = savedInput;
-    state.echoAnswers = savedEcho;
-}
 
 
 // The spec says time must be read only through now().
@@ -842,6 +824,30 @@ bool convertToNumber(const string& word, int& value) {
 }
 
 #include "Documents.h"
+#include "CommitDAG.h"
+#include "Bloom.h"
+#include "BPlusTree.h"
+#include "Graphs.h"
+#include "BlockList.h"
+#include "Merge.h"
+#include "Integration.h"
+#include "Invariant.h"
+
+ExplorerNode* findStagedDocument(ExplorerNode* node) {
+    if (node == nullptr) return nullptr;
+
+    if (!node->isFolder && node->document != nullptr &&
+        node->document->staged.size() > 0)
+        return node;
+
+    for (int i = 0; i < node->children.size(); i++) {
+        ExplorerNode* found =
+            findStagedDocument(node->children.get(i));
+        if (found != nullptr) return found;
+    }
+
+    return nullptr;
+}
 
 bool handleExplorerCommand(const string& command,
     DynArray<Word>& words,
@@ -867,12 +873,17 @@ bool handleExplorerCommand(const string& command,
             cout << "error: invalid name \"" << name << "\"" << endl;
             return true;
         }
+
         string confirmation;
         if (!explorer.create(name, command == "mkdir", now(state),
-            errorText, confirmation))
+            errorText, confirmation)) {
             cout << "error: " << errorText << endl;
-        else if (!confirmation.empty())
-            cout << confirmation << endl;
+        }
+        else {
+            rebuildSavedGraphs(explorer);
+            if (!confirmation.empty())
+                cout << confirmation << endl;
+        }
         return true;
     }
 
@@ -928,10 +939,21 @@ bool handleExplorerCommand(const string& command,
     }
 
     if (command == "rm") {
+        ExplorerNode* removing =
+            explorer.resolve(words.get(1).wordtext);
+        ExplorerNode* staged = findStagedDocument(removing);
+
+        if (staged != nullptr) {
+            cout << "error: " << staged->name
+                << " has staged changes; save or discard first" << endl;
+            return true;
+        }
         if (!explorer.remove(words.get(1).wordtext, result))
             cout << "error: " << result << endl;
-        else
+        else {
+            rebuildSavedGraphs(explorer);
             cout << result << endl;
+        }
         return true;
     }
 
@@ -946,15 +968,20 @@ bool handleExplorerCommand(const string& command,
             cout << "error: usage: restore <n>" << endl;
             return true;
         }
+
         if (!explorer.restore(number, result))
             cout << result << endl;
-        else
+        else {
+            rebuildSavedGraphs(explorer);
             cout << result << endl;
+        }
         return true;
     }
 
     if (command == "emptybin") {
-        cout << explorer.emptyBin() << endl;
+        string result = explorer.emptyBin();
+        rebuildSavedGraphs(explorer);
+        cout << result << endl;
         return true;
     }
 
@@ -1180,9 +1207,29 @@ void execute(const string& line, State& state) {
             state.activescriptDepth--;
         }
     }
+    else if (handleCheckCommand(command, words, state)) {
+    }
+    else if (handleFuzzCommand(command, words, state)) {
+    }
+    else if (handleExplorerCommand(command, words, state)) {
+    }
+    else if (handleGraphCommand(command, words, state)) {
+    }
+    else if (handleBlocklistCommand(command, words)) {
+    }
     else if (handleDocumentCommand(command, words, state)) {
     }
     else if (handleCommitCommand(command, words, state)) {
+    }
+    else if (handleMergeCommand(command, words, state)) {
+    }
+    else if (handleSearchCommand(command, words, state)) {
+    }
+    else if (handleSimilarityCommand(command, words, state)) {
+    }
+    else if (handleCountingFptest(command, words)) {
+    }
+    else if (handleBloomTest(command, words)) {
     }
     else {
         // Placeholder for commands implemented in later chunks.
@@ -1196,9 +1243,14 @@ void execute(const string& line, State& state) {
 
 
 void processLines(istream& in, bool showCommands, State& state) {
-    string prompt = state.explorer.prompt() + " $ ";
+    istream* oldMergeInput = state.mergeInput;
+    bool oldEchoMergeAnswers = state.echoMergeAnswers;
+    state.mergeInput = &in;
+    state.echoMergeAnswers = showCommands;
+
     string line;
     while (!state.quit) {
+        string prompt = state.explorer.prompt() + " $ ";
         if (!showCommands) {
             cout << prompt;
         }
@@ -1232,7 +1284,10 @@ void processLines(istream& in, bool showCommands, State& state) {
         }
         state.currentTick++;//one tick per command line 
         execute(line, state);
+        checkAfterCommand(state);
     }
+    state.mergeInput = oldMergeInput;
+    state.echoMergeAnswers = oldEchoMergeAnswers;
 }
 
 
@@ -1262,6 +1317,11 @@ int main(int argc, char* argv[]) {
             exitStatus = 1;
         }
     } // Local state and script objects are destroyed before the report.
+
+    clearGraphs();
+    clearGlobalIndex();
+    commitTable().clear();
+    clearBlocklist();
 
     if (!trackerReport()) {
         return 1;
