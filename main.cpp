@@ -645,6 +645,7 @@ struct State {
     bool checkingEnabled = false;
     bool invariantFailed = false;
     int checkedCommands = 0;
+    bool skipInvariantCheck = false;
 };
 
 
