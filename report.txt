@@ -1,0 +1,120 @@
+PaperTrail Data Structures Project Report
+CS2001 – Data Structures, Fall 2026
+
+Team members: [Add names and student IDs]
+Project: PaperTrail
+Language: C++
+
+1. Project summary
+
+PaperTrail is a command-line document and version-control program built around hand-written data structures. It organizes folders and documents, edits document lines, saves changes as commits, supports branching and merging, searches document text, tracks links and embeds, and checks selected data-structure invariants.
+
+The implementation uses custom dynamic arrays, a ring queue, a stack, hash maps, a bounded min-heap, stable sorting, an order-statistic AVL tree, a commit DAG, a B+ tree, Bloom filters, a counting Bloom filter, and graph traversals. The project uses C++ allocation syntax with global new and delete overloads. It uses std::string and stream I/O where allowed by the specification.
+
+2. Data structures and their roles
+
+The dynamic array stores items in a manually managed array. It starts with capacity four and grows by allocating a larger array, copying the existing items, and deleting the old array. The stack and ring queue use the dynamic array or manually managed slots for their storage.
+
+Hash maps use separate chaining. They support the path table, line-ID lookup, commit lookup, and exact-word sets. The Explorer path table maps absolute paths to nodes. The document line map maps LineIDs to AVL nodes.
+
+The Explorer uses an N-ary tree. Each node represents a folder or document and keeps its parent and children. The path table is updated when nodes are created, removed, or restored. The recycle bin retains removed nodes until they are restored or permanently emptied.
+
+Each document stores its lines in an order-statistic AVL tree. The tree maintains parent pointers, heights, and subtree sizes. LineIDs identify lines independently of their current positions. The line map finds a node by LineID; select and rank translate between line positions and nodes.
+
+Commits form a directed acyclic graph. A commit stores its parent or parents, tick, depth, operations, Bloom filter, and reference count. Staged operations are saved into commits or undone in reverse order when discarded.
+
+The global B+ tree maps normalized tokens to sorted FileID and LineID postings. The Bloom filters provide a fast negative pre-check before exact index lookup. The counting Bloom filter provides a fast pre-check for blocked words, followed by an exact set lookup when the counters do not rule the word out.
+
+The link and embed graphs store document relationships. Breadth-first search supports related-document queries. Iterative depth-first search checks whether a proposed embed would create a cycle.
+
+3. Complexity analysis
+
+Let N be the number of lines in a document, T the number of distinct indexed tokens, and m the B+ tree order. Let P be the number of live documents, S the number of shingles per document, k the requested number of similar pairs, V the number of graph vertices, E the number of graph edges, and C the number of commits reachable from the two heads being compared.
+
+Path lookup: expected O(1).
+
+The absolute-path table is a hash map. With a reasonably distributed hash function and controlled load factor, lookup takes expected constant time. In the worst case, many paths could land in one chain, making lookup linear in the number of table entries.
+
+AVL select, rank, line insertion, and line erasure: O(log N).
+
+An AVL tree maintains logarithmic height by rebalancing after insertions and deletions. Select follows one root-to-leaf path, using subtree sizes to choose the next branch. Rank starts with the size of the node’s left subtree and walks through its ancestors. Insertion and erasure perform a bounded amount of work at each level while updating heights, sizes, and parent pointers. Since the tree height is O(log N), each operation is O(log N).
+
+B+ tree search: O(log_m T + postings).
+
+A search descends through a balanced B+ tree whose branching factor is determined by m, taking O(log_m T) node levels. It then visits the matching token’s posting list, taking time proportional to the number of postings returned. Prefix search begins near the first possible matching leaf key and scans the linked leaves for the range of keys with that prefix; its additional work is proportional to the matching keys and postings scanned.
+
+Bloom-filter query: O(k).
+
+A query calculates and checks k bit positions. Each check is constant time, so the total is O(k). A negative result proves that the item is absent; a positive result means it may be present and needs an exact lookup.
+
+Backlinks: O(number of backlinks).
+
+The graph keeps incoming edges for each document. A backlinks query visits that document’s incoming list directly, so the work is proportional to the number of incoming references it prints.
+
+Related-document search and embed cycle detection: O(V + E).
+
+Breadth-first search marks each reached vertex and examines each outgoing edge at most once. Iterative depth-first search for a proposed embed follows the same principle: each reachable vertex and edge is considered at most once. Both operations therefore take O(V + E) time in the searched graph.
+
+Lowest common ancestor of commits: O(C).
+
+The algorithm stamps or marks the commits reachable from one head, then examines the commits reachable from the other head to identify the best common commit. Each reachable commit is visited a bounded number of times, making the total work O(C).
+
+Viewing a commit: O(commits on the chain × operations × log N).
+
+The first-parent chain is collected and replayed from oldest to newest. Each saved operation is applied to the temporary document tree. An operation that inserts, deletes, or edits a line performs AVL or line-map work that is logarithmic in the number of lines, giving the stated bound.
+
+Similarity report: O(P²S + P² log k).
+
+The implementation compares document pairs. For each pair, it examines the documents’ shingles to calculate the directional containment scores, taking O(S) work per pair and O(P²S) overall. It keeps the best k results in a bounded min-heap; each candidate update costs O(log k), for O(P² log k) heap work. Together the bound is O(P²S + P² log k).
+
+4. Bloom-filter false-positive experiment
+
+The experiment inserted 64 words, w0 through w63, and queried 10,000 different words, x0 through x9999. The hash count was k = 7 for each run. A Bloom-filter false positive occurs when all queried bit positions are set even though the queried word was never inserted.
+
+The formula used was:
+
+    p = (1 - e^(-kn/m))^k
+
+where m is the number of bits, k is the number of hash positions, and n is the number of inserted words.
+
+Results:
+
+    m = 640 bits, k = 7, n = 64
+    Formula false-positive rate: 0.82%
+    Measured false positives: 83 of 10,000
+    Measured rate: 0.83%
+
+    m = 1,024 bits, k = 7, n = 64
+    Formula false-positive rate: 0.07%
+    Measured false positives: 8 of 10,000
+    Measured rate: 0.08%
+
+    m = 2,048 bits, k = 7, n = 64
+    Formula false-positive rate: 0.00% when rounded to two decimal places
+    Measured false positives: 0 of 10,000
+    Measured rate: 0.00%
+
+The measured rate fell as the filter became larger because the same 448 hash placements (64 inserted words × 7 positions) were spread over more bits. This reduced collisions between words and made it less likely that all seven positions for an absent word were already set.
+
+The formula assumes that bit positions behave approximately independently and that the filter is sufficiently large for the approximation to be useful. The measured results are based on a finite set of 10,000 queries, so they can differ from the formula due to hash distribution and sampling variation. A measured rate of zero does not prove that the true rate is zero; it means no false positives occurred in this particular set of queries.
+
+5. Testing and verification
+
+The invariant checker is intended to verify AVL balance and metadata, line-map consistency, commit depths and reference counts, B+ tree structure and postings, Bloom-filter coverage, graph consistency, and blocklist counters.
+
+After correcting the B+ tree empty-leaf merge and document-posting purge in a temporary test copy, the following fuzzer run completed with all invariants passing:
+
+    fuzz 42 5000
+    invariants: all ok (checked after 5001 commands)
+
+Replaying the generated fuzz_42.txt script produced the same command transcript in that test copy.
+
+The false-positive experiment results in Section 4 were measured by running the project’s fptest bloom command for the three listed parameter sets.
+
+Known verification limitation: the allocation tracker did not report zero live allocations in the test runs. The project specification requires zero live allocations for the marked scripts, so this result still needs to be resolved and verified before the implementation can be described as fully meeting the memory requirement. The B+ tree fixes described above were tested in a temporary copy and must be present in the submitted source before relying on the fuzzer result.
+
+6. Conclusion
+
+PaperTrail combines custom data structures to support document organization, editing, version history, search, relationship queries, blocklisting, similarity checking, and invariant testing. Its main complexity targets follow from the height of the AVL and B+ trees, the expected behavior of hash tables, the number of graph vertices and edges visited, and the work required to compare document shingles and maintain the top-k results.
+
+The Bloom-filter experiment showed the expected reduction in false positives as the bit-array size increased. The fuzzer and replay passed in a temporary test copy after the B+ tree deletion corrections. The allocation tracker’s nonzero live count remains an outstanding verification issue.
