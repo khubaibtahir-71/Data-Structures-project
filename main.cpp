@@ -628,12 +628,6 @@ void stableSort(DynArray<T>& list, Rule before) {
     }
 }
 #include "explorer.h"
-
-// ======================================================================
-// Chunk 2: the console and parser
-// ======================================================================
-
-
 // The few values that every part of the console shares.
 struct State {
     int currentTick = 0; // the time counter (goes up by 1 per command line)
