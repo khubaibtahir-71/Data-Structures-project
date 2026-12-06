@@ -17,7 +17,7 @@ public:
         int subtreeSize;
 
         Node(unsigned long long id, const string& lineText,
-             const string& lineAuthor) {
+            const string& lineAuthor) {
             lineID = id;
             text = lineText;
             author = lineAuthor;
@@ -154,7 +154,7 @@ private:
     }
 
     bool checkNode(Node* node, Node* expectedParent,
-                   int& calculatedHeight, int& calculatedSize) {
+        int& calculatedHeight, int& calculatedSize) {
         if (node == nullptr) {
             calculatedHeight = 0;
             calculatedSize = 0;
@@ -184,7 +184,7 @@ private:
         calculatedSize = leftSize + rightSize + 1;
 
         return node->height == calculatedHeight &&
-               node->subtreeSize == calculatedSize;
+            node->subtreeSize == calculatedSize;
     }
 
 public:
@@ -206,7 +206,7 @@ public:
 
     // A null anchor means insert the new line at line 1.
     Node* insertAfter(Node* anchor, unsigned long long lineID,
-                      const string& text, const string& author) {
+        const string& text, const string& author) {
         Node* newNode = new Node(lineID, text, author);
 
         if (rootNode == nullptr) {
@@ -322,6 +322,6 @@ public:
     bool checkInvariants() {
         int calculatedHeight, calculatedSize;
         return checkNode(rootNode, nullptr,
-                         calculatedHeight, calculatedSize);
+            calculatedHeight, calculatedSize);
     }
 };
