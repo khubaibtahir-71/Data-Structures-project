@@ -95,4 +95,11 @@ public:
     void clear() {
         count = 0;
     }
+
+    void release() {
+        delete[] data;
+        data = nullptr;
+        count = 0;
+        capacity = 0;
+    }
 };
