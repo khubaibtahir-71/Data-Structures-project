@@ -32,6 +32,7 @@ struct ExplorerNode {
     ~ExplorerNode();
 };
 
+void removeDocumentFromIndex(unsigned long long fileID);
 
 class Explorer {
 private:
@@ -125,6 +126,13 @@ private:
             return descending ? cmp > 0 : cmp < 0;
             });
     }
+    void removeIndexEntries(ExplorerNode* node) {
+        if (node == nullptr) return;
+        if (!node->isFolder)
+            removeDocumentFromIndex(node->fileId);
+        for (int i = 0; i < node->children.size(); i++)
+            removeIndexEntries(node->children.get(i));
+    }
 
 public:
     Explorer()
@@ -140,9 +148,14 @@ public:
         destroyTree(root);
         destroyTree(binRoot);
     }
+    ExplorerNode* getRoot() const { return root; }
+    ExplorerNode* getBinRoot() const { return binRoot; }
 
-bool forkDocument(const string& sourcePath, const string& newName,
-        int tick, string& errorText, string& confirmation);
+    bool forkDocument(const string& sourcePath,
+        const string& newName,
+        int tick,
+        string& errorText,
+        string& confirmation);
 
     Explorer(const Explorer&) = delete;
     Explorer& operator=(const Explorer&) = delete;
@@ -357,6 +370,7 @@ bool forkDocument(const string& sourcePath, const string& newName,
 
         while (!binRoot->children.isEmpty()) {
             ExplorerNode* node = binRoot->children.pop();
+            removeIndexEntries(node);
             destroyTree(node);
         }
         documentCount -= documents;
